@@ -1,13 +1,16 @@
 # Tetris cube solver in python by Michael Pannekoek
-from TetrisC import count, transform, check, print3D
-from itertools import product, permutations
+from itertools import izip, product, permutations
+import profile
+
+out = open('TetrisSolutions.txt', 'w')
 
 # board dimensions
 bheight = 4
 brows = 4
 bcols = 4
 
-pieces = [# 0
+pieces = [
+          # 0
           [['1..',
             '1..',
             '111'],
@@ -101,6 +104,62 @@ pieces = [# 0
 
            ['11',
             '11']]]
+
+def count(var):
+    return range(len(var))
+
+# A function that returns a new piece, with the dimensions of the input piece
+# plotted to the axes inputted in the order stated in negatives list input
+def transform(piece, axes, negatives):
+    hl = len(piece)
+    rl = len(piece[0])
+    cl = len(piece[0][0])
+    dim = [hl, rl, cl]
+    new = []
+    hn, rn, cn = axes
+    for h in range(dim[hn]):
+        new.append([])
+        for r in range(dim[rn]):
+            new[-1].append('')          
+    nAxes = []
+    axesI = [0] * 3
+    for i in range(3):
+        axesI[axes[i]] = i
+        if negatives[i] == 0:
+            nAxes.append(range(dim[axes[i]]))
+        else:
+            nAxes.append(range(dim[axes[i]] - 1, -1, -1))
+    hi, ri, ci = axesI
+    for a, b in izip(product(range(dim[hn]), range(dim[rn]), range(dim[cn])),
+                     product(*nAxes)):
+        new[a[0]][a[1]] += str(piece[b[hi]][b[ri]][b[ci]])
+    return new
+
+# check if a 3D piece is contained in a list or not
+def check(piece, array):
+    for prev in array:
+        if len(piece) != len(prev):
+            continue
+        for i in count(piece):
+            if piece[i] != prev[i]:
+                break
+        else:
+            break
+    else:
+        return False
+    return True
+
+# function to print a 3D array
+def print3D(array, file=None): ### file NIY
+    text = ''
+    for r in count(array[0]):
+        for h in count(array):
+            for c in count(array[0][0]):
+                text += array[h][r][c] + ' '
+            text += '   '
+        text += '\n'
+    text = text[:-2]
+    return text
 
 orientations = []
 
@@ -219,7 +278,7 @@ def newSolution():
 # functions to test empty spaces in order to skip impossible starting positions
 def checkGaps():
     global checked
-    checked = []
+    checked = set()
     # go thorugh each unchecked position and check how large the gap is
     for h, r, c in product(range(bheight), range(brows), range(bcols)):
         if checkCoordinates(h, r, c):
@@ -230,7 +289,7 @@ def checkGaps():
     return False
 
 def floodCheck(h, r, c):
-    checked.append((h, r, c))
+    checked.add((h, r, c))
     count = 1
     if checkCoordinates(h + 1, r, c):
         count += floodCheck(h + 1, r, c)
@@ -268,15 +327,20 @@ def piece(p):
         for h, r, c in product(range(bheight-hl+1), range(brows-rl+1),
                                range(bcols-cl+1)):
             if add(p, o, h, r, c):
+                ###print print3D(values)
                 if p == 11:
-                    if newSolution():
-                        solutions.append(values)
-                        print 'Found new solution! - ' + str(len(solutions))
-                        print print3D(solutions[-1])
-                    else:
-                        solutions.append(values)
-                        print 'Found a duplicate solution.- ' + str(len(solutions))
-                        print print3D(solutions[-1])
+                    solutions.append(values)
+                    print 'Found a solution! - ' + str(len(solutions))
+                    print print3D(solutions[-1])
+                        
+##                    if newSolution():
+##                        solutions.append(values)
+##                        print 'Found new solution! - ' + str(len(solutions))
+##                        print print3D(solutions[-1])
+##                    else:
+##                        solutions.append(values)
+##                        print 'Found a duplicate solution.- ' + str(len(solutions))
+##                        print print3D(solutions[-1])
                     removeLast()
                 else:
 
