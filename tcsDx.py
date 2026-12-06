@@ -99,75 +99,6 @@ for piece in pieces[1:]:
                     nextPiece.append(orientation)
     orientations.append(nextPiece)
 
-# board dimensions
-bheight = 3
-brows = 4
-bcols = 5
-
-bcells = bheight * brows * bcols
-
-pieces = [
-          # 0
-          [['1..',
-            '1..',
-            '111']],
-          
-          # 1
-          [['1..',
-            '11.',
-            '.11']],
-
-          # 2
-          [['11.',
-            '.11',
-            '.1.']],
-          
-          # 3
-          [['.1.',
-            '111',
-            '.1.']],
-          
-          # 4
-          [['.1',
-            '11',
-            '.1',
-            '.1']],
-          
-          # 5
-          [['1.',
-            '11',
-            '.1',
-            '.1']],
-          
-          # 6
-          [['.1.',
-            '.1.',
-            '111']],
-          
-          # 7
-          [['1..',
-            '111',
-            '..1']],
-
-          # 8
-          [['11',
-            '.1',
-            '.1',
-            '.1']],
-
-          # 9
-          [['11',
-            '1.',
-            '11']],
-
-          # 10 or A
-          [['1.',
-            '11',
-            '11']],
-
-          # 11 or B
-          [['11111']]]
-
 # A function that returns a new piece, with the dimensions of the input piece
 # plotted to the axes inputted in the order stated in negatives list input
 def transform(piece, axes, negatives):
@@ -243,7 +174,7 @@ for piece in pieces:
     orientation = transform(piece, (2,0,1), [0, 1, 1])
     if check(orientation, nextPiece):
         nextPiece.append(orientation)
-    
+
     orientation = transform(piece, (2,1,0), [1, 0, 0])
     if check(orientation, nextPiece):
         nextPiece.append(orientation)

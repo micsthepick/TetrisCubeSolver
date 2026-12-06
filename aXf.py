@@ -1,61 +1,55 @@
-import random
-import numba
-from numba import njit, jit
-from numba import deferred_type, optional, int64, void
-from numba.experimental import jitclass
 import numpy as np
+from numba import njit
 
-
-node_type = deferred_type()
-tag_type = optional(int64[:])
 
 class AlgorithmX:
-    def get_uid(self):
-        temp = self.node_uid
-        self.node_uid += 1
-        return temp
+    """Knuth's Algorithm X (exact cover) implemented with integer-index arrays."""
 
     def __init__(self, cols):
         assert cols >= 0, "Number of columns must be non-negative"
-        
+
         self.rows = 0
-        self.cols = np.array([AlgorithmX.Node(i) for i in range(cols)])
-        self.node_uid = cols
-        self.h = self.cols[0]
+        self.cols = cols
+        # node 0 is the header; nodes 1..cols are column nodes; row nodes start at cols+1
+        self._L = np.zeros(cols + 1, dtype=np.int64)
+        self._R = np.zeros(cols + 1, dtype=np.int64)
+        self._U = np.zeros(cols + 1, dtype=np.int64)
+        self._D = np.zeros(cols + 1, dtype=np.int64)
+        self._C = np.zeros(cols + 1, dtype=np.int64)
+        self._S = np.zeros(cols + 1, dtype=np.int64)
+        self._tags = [None] * (cols + 1)
 
-        last = self.h
-        for col in range(cols):
-            cur = self.cols[col]
-            last.R = cur
-            cur.L = last
-            last = cur
+        self._L[0] = cols
+        self._R[0] = 1
+        self._L[1] = 0
+        self._R[cols] = 0
+        for i in range(1, cols + 1):
+            self._U[i] = i
+            self._D[i] = i
+            self._L[i] = i - 1 if i > 1 else 0
+            self._R[i] = i + 1 if i < cols else 0
+            self._C[i] = i
+        self._L[1] = 0
+        self._R[cols] = 0
+        self._C[0] = 0
+        self._U[0] = 0
+        self._D[0] = 0
+        self._L[0] = cols
+        self._R[0] = 1
+        self.h = 0
 
-        last.R = self.h
-        self.h.L = last
-
-    @jitclass([
-        ('L', node_type),
-        ('U', node_type),
-        ('R', node_type),
-        ('D', node_type),
-        ('C', node_type),
-        ('S', int64),
-        ('id', int64),
-        ('tag', tag_type)
-    ])
-    class Node:
-        def __init__(self, id, tag=None):
-            self.L = self
-            self.U = self
-            self.R = self
-            self.D = self
-            self.C = self
-            self.S = 0
-            self.id = id
-            self.tag = tag
+    def _grow(self):
+        new_size = self._S.shape[0] + 1
+        self._L = np.pad(self._L, (0, 1))
+        self._R = np.pad(self._R, (0, 1))
+        self._U = np.pad(self._U, (0, 1))
+        self._D = np.pad(self._D, (0, 1))
+        self._C = np.pad(self._C, (0, 1))
+        self._S = np.pad(self._S, (0, 1))
+        self._tags.append(None)
+        return new_size - 1
 
     def appendRow(self, cols, tag=None):
-
         if tag is None:
             tag = self.rows
 
@@ -63,72 +57,71 @@ class AlgorithmX:
         first = None
         last = None
         for idx in cols:
-            assert 0 <= idx < len(self.cols), "Column index must be between 0 and number of columns - 1"
+            assert 0 <= idx < self.cols, "Column index must be between 0 and number of columns - 1"
+            idx += 1  # array index: column node 0..cols-1 -> 1..cols
 
-            self.cols[idx].S += 1
+            self._S[idx] += 1
 
-            cur = AlgorithmX.Node(self.get_uid(), tag)
+            new = self._grow()
+            self._tags[new] = tag
+            self._U[new] = self._U[idx]
+            self._D[self._U[idx]] = new
+            self._D[new] = idx
+            self._U[idx] = new
+            self._C[new] = idx
+
             if first is None:
-                first = cur
-
-            cur.U = self.cols[idx].U
-            cur.U.D = cur
-            cur.D = self.cols[idx]
-            cur.D.U = cur
-            cur.C = self.cols[idx]
-
+                first = new
             if last is not None:
-                last.R = cur
-                cur.L = last
-
-            last = cur
+                self._R[last] = new
+                self._L[new] = last
+            last = new
 
         if first is not None:
-            last.R = first
-            first.L = last
+            self._R[last] = first
+            self._L[first] = last
 
         self.rows += 1
 
     def solve(self, limit=None):
-        for _, soln in _solve(self.h, limit):
-            yield soln
+        yield from _solve(self._R, self._L, self._U, self._D, self._C, self._S, self._tags, 0, self.cols, limit)
 
-node_type.define(AlgorithmX.Node.class_type.instance_type)
 
-@njit(void(node_type))
-def _cover(c):
-    c.L.R = c.R
-    c.R.L = c.L
+@njit(inline='always')
+def _cover(L, U, R, D, C, S, c):
+    R[L[c]] = R[c]
+    L[R[c]] = L[c]
 
-    i = c.D
-    while i.id != c.id:
-        j = i.R
-        while j.id !=  i.id:
-            j.U.D = j.D
-            j.D.U = j.U
-            j.C.S -= 1
-            j = j.R
-        i = i.D
+    i = D[c]
+    while i != c:
+        j = R[i]
+        while j != i:
+            D[U[j]] = D[j]
+            U[D[j]] = U[j]
+            S[C[j]] -= 1
+            j = R[j]
+        i = D[i]
 
-@njit(void(node_type))
-def _uncover(c):
-    i = c.U
-    while i.id != c.id:
-        j = i.L
-        while j.id != i.id:
-            j.U.D = j
-            j.D.U = j
-            j.C.S += 1
-            j = j.L
-        i = i.U
 
-    c.L.R = c
-    c.R.L = c
+@njit(inline='always')
+def _uncover(L, U, R, D, C, S, c):
+    i = U[c]
+    while i != c:
+        j = L[i]
+        while j != i:
+            D[U[j]] = j
+            U[D[j]] = j
+            S[C[j]] += 1
+            j = L[j]
+        i = U[i]
 
-@njit(void(node_type,optional(int64)))
-def _solve(h, limit):
-    if h.R.id == h.id:
-        yield (h, [])
+    R[L[c]] = c
+    L[R[c]] = c
+
+
+def _solve(R, L, U, D, C, S, tags, h, cols, limit):
+    if R[h] == h:
+        yield []
         return
 
     if limit is not None:
@@ -137,31 +130,30 @@ def _solve(h, limit):
             return
 
     col = None
-    cur = h.R
-    while cur.id != h.id:
-        if col is None or cur.S < col.S:
+    cur = R[h]
+    while cur != h:
+        if col is None or S[cur] < S[col]:
             col = cur
-        cur = cur.R
+        cur = R[cur]
 
     assert col is not None
-    _cover(col)
+    _cover(L, U, R, D, C, S, col)
 
-    r = col.D
-    while r.id != col.id:
-        cur = r.R
-        while cur.id != r.id:
-            _cover(cur.C)
-            cur = cur.R
+    r = D[col]
+    while r != col:
+        cur = R[r]
+        while cur != r:
+            _cover(L, U, R, D, C, S, C[cur])
+            cur = R[cur]
 
-        for h1, sol in _solve(h, limit):
-            h = h1
-            yield (h1, [r.tag] + sol)
+        for soln in _solve(R, L, U, D, C, S, tags, h, cols, limit):
+            yield [tags[r]] + soln
 
-        cur = r.L
-        while cur.id != r.id:
-            _uncover(cur.C)
-            cur = cur.L
+        cur = L[r]
+        while cur != r:
+            _uncover(L, U, R, D, C, S, C[cur])
+            cur = L[cur]
 
-        r = r.D
+        r = D[r]
 
-    _uncover(col)
+    _uncover(L, U, R, D, C, S, col)
